@@ -1,0 +1,17 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:8.13.1' }
+}
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'app.abir.gontobbo'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.abir.gontobbo'
+        minSdk 28
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+}
