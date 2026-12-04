@@ -28,14 +28,19 @@ public class Main extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean searching;
+    private final AlarmSound sample = new AlarmSound();
+    private Button preview;
+    private final Runnable stopSample = () -> sample.stop();
     private final Runnable refresh = new Runnable() {
         public void run() {
             boolean active = Trip.active;
             query.setEnabled(!active && !searching);
             search.setEnabled(!active && !searching);
             radius.setEnabled(!active);
+            preview.setEnabled(!active);
             start.setEnabled(active || (!name.isEmpty() && !searching));
-            start.setText(active ? "যাত্রা ও অ্যালার্ম বন্ধ করুন" : "অ্যালার্ম চালু করুন");
+            start.setText(active ? "যাত্রা ও অ্যালার্ম বন্ধ করুন" :
+                name.isEmpty() ? "অ্যালার্ম চালু করুন" : name + " · অ্যালার্ম চালু করুন");
             status.setText(active ? Trip.status : "যাত্রা শুরু করার আগে ফোনের অ্যালার্ম ভলিউম দেখে নিন।");
             handler.postDelayed(this, 500);
         }
@@ -81,12 +86,29 @@ public class Main extends Activity {
         radius.setSelection(prefs.getInt("radius", 1));
         column.addView(radius, -1, dp(54));
         start = button("অ্যালার্ম চালু করুন", v -> {
-            if (Trip.active) stopService(new Intent(this, Trip.class));
-            else begin();
+            if (Trip.active) startService(new Intent(this, Trip.class).setAction("stop"));
+            else if (!name.isEmpty() && !searching) begin();
         });
         start.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff176849));
         start.setTextColor(Color.WHITE);
+        preview = button("অ্যালার্ম শুনে দেখুন", v -> {
+            handler.removeCallbacks(stopSample);
+            if (!sample.play(this)) notice("অ্যালার্মের শব্দ চালু করা যায়নি");
+            handler.postDelayed(stopSample, 3000);
+        });
+        setVolumeControlStream(android.media.AudioManager.STREAM_ALARM);
         status = label("", 16, false);
+        query.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            public void afterTextChanged(android.text.Editable s) {}
+            public void onTextChanged(CharSequence s, int offset, int before, int count) {
+                if (name.isEmpty()) return;
+                name = "";
+                prefs.edit().remove("name").apply();
+                display();
+                start.setEnabled(false);
+            }
+        });
     }
 
     private int dp(int value) { return Math.round(getResources().getDisplayMetrics().density * value); }
@@ -133,6 +155,7 @@ public class Main extends Activity {
             } catch (NumberFormatException ignored) { /* Place names may contain commas. */ }
         }
         searching = true;
+        query.setEnabled(false);
         search.setEnabled(false);
         search.setText("খোঁজা হচ্ছে…");
         worker.execute(() -> {
@@ -179,6 +202,8 @@ public class Main extends Activity {
         else notice("অ্যাপের লোকেশন অনুমতিতে সুনির্দিষ্ট অবস্থান চালু করুন");
     }
     private void launch() {
+        if (name.isEmpty() || Trip.active) return;
+        sample.stop();
         if (!getSystemService(LocationManager.class).isProviderEnabled(LocationManager.GPS_PROVIDER)) {
             new AlertDialog.Builder(this).setMessage("যাত্রা শুরু করতে ফোনের GPS চালু করুন।")
                 .setPositiveButton("সেটিংস খুলুন", (d,i) -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)))
@@ -191,6 +216,11 @@ public class Main extends Activity {
             .putExtra("lon", lon).putExtra("name", name).putExtra("radius", radii[index]));
     }
     protected void onResume() { super.onResume(); refresh.run(); }
-    protected void onPause() { handler.removeCallbacks(refresh); super.onPause(); }
+    protected void onPause() {
+        handler.removeCallbacks(refresh);
+        handler.removeCallbacks(stopSample);
+        sample.stop();
+        super.onPause();
+    }
     protected void onDestroy() { worker.shutdownNow(); super.onDestroy(); }
 }
